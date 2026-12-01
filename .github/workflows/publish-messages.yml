@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: stocking-messages-publish
+  cancel-in-progress: false
+
 jobs:
   sync-messages:
     runs-on: ubuntu-latest
@@ -16,6 +20,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
 
       - name: Validate and save messages
         env:
@@ -38,6 +45,7 @@ jobs:
               raise ValueError("Payload must contain a messages array.")
 
           approved = []
+          incoming_ids = set()
 
           for item in messages:
               if not isinstance(item, dict):
@@ -52,6 +60,13 @@ jobs:
               if not isinstance(item.get("sender"), str):
                   raise ValueError("Invalid sender.")
 
+              message_id = str(item["id"])
+
+              if message_id in incoming_ids:
+                  raise ValueError("Duplicate message ID received.")
+
+              incoming_ids.add(message_id)
+
               approved.append({
                   "id": item["id"],
                   "recipient": item["recipient"],
@@ -59,7 +74,18 @@ jobs:
                   "sender": item["sender"]
               })
 
-          Path("stocking-messages.json").write_text(
+          path = Path("stocking-messages.json")
+
+          if path.exists():
+              existing = json.loads(path.read_text(encoding="utf-8"))
+              existing_ids = {str(item["id"]) for item in existing}
+
+              if not existing_ids.issubset(incoming_ids):
+                  print("Incoming collection is missing existing messages.")
+                  print("Existing published messages preserved.")
+                  raise SystemExit(0)
+
+          path.write_text(
               json.dumps(approved, indent=2, ensure_ascii=False) + "\n",
               encoding="utf-8"
           )
@@ -79,5 +105,5 @@ jobs:
             echo "No changes to publish."
           else
             git commit -m "Update stocking messages"
-            git push
+            git push origin main
           fi
