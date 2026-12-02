@@ -80,10 +80,18 @@ jobs:
               existing = json.loads(path.read_text(encoding="utf-8"))
               existing_ids = {str(item["id"]) for item in existing}
 
-              if not existing_ids.issubset(incoming_ids):
-                  print("Incoming collection is missing existing messages.")
-                  print("Existing published messages preserved.")
-                  raise SystemExit(0)
+              removed_ids = existing_ids - incoming_ids
+              added_ids = incoming_ids - existing_ids
+
+              print("Messages previously published:", len(existing))
+              print("Messages being removed:", len(removed_ids))
+              print("New messages:", len(added_ids))
+
+              if existing and not approved:
+                  raise ValueError(
+                      "Empty message collection received. "
+                      "Existing messages preserved as a precaution."
+                  )
 
           path.write_text(
               json.dumps(approved, indent=2, ensure_ascii=False) + "\n",
